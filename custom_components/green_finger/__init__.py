@@ -22,7 +22,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import CONF_CLIENT_ID, CONF_CLIENT_SECRET, DOMAIN, FRONTEND_URL
-from .manager import GreenFingerManager
+from .manager import SEARCH_MAX, GreenFingerManager
 from .openplantbook import (
     OpenPlantbookAuthError,
     OpenPlantbookClient,
@@ -102,7 +102,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def search_species(call: ServiceCall) -> dict[str, Any]:
         try:
-            return await _manager(hass).async_search(call.data["query"])
+            return await _manager(hass).async_search(call.data["query"], call.data["offset"])
         except OpenPlantbookError as err:
             raise _lookup_error(err) from err
 
@@ -127,7 +127,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(
         DOMAIN, "search_species", search_species,
-        vol.Schema({vol.Required("query"): cv.string}), supports_response=SupportsResponse.ONLY,
+        vol.Schema({
+            vol.Required("query"): cv.string,
+            vol.Optional("offset", default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=SEARCH_MAX)),
+        }),
+        supports_response=SupportsResponse.ONLY,
     )
     hass.services.async_register(
         DOMAIN, "get_species", get_species,

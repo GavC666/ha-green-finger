@@ -5,6 +5,14 @@ search_species:
       example: monstera deliciosa
       selector:
         text:
+    offset:
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 300
+          mode: box
 
 get_species:
   fields:

@@ -157,8 +157,8 @@ class FakeClient:
     async def async_validate(self) -> None:
         return None
 
-    async def async_search(self, text: str) -> list[dict]:
-        return [{"pid": "ficus benjamina", "display_pid": "Ficus benjamina", "alias": "weeping fig"}]
+    async def async_search(self, text: str, offset: int = 0, limit: int | None = None) -> tuple[list[dict], int]:
+        return [{"pid": "ficus benjamina", "display_pid": "Ficus benjamina", "alias": "weeping fig"}][offset:], 1
 
     async def async_detail(self, pid: str) -> dict:
         return {

@@ -113,11 +113,27 @@ class OpenPlantbookClient:
         except ValueError as err:  # not JSON at all
             raise OpenPlantbookError("unexpected answer from OpenPlantbook") from err
 
-    async def async_search(self, text: str) -> list[dict[str, Any]]:
-        """Return [{pid, display_pid, alias, category}, ...]."""
-        data = await self._async_get("/plant/search", {"alias": text})
+    async def async_search(
+        self, text: str, offset: int = 0, limit: int | None = None,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """One page of matches and how many there are in all: ([{pid, display_pid, alias, category}, ...], count).
+
+        OpenPlantbook pages its search (20 per page unless ``limit`` says otherwise, at most 200);
+        ``offset`` is the index of the first match to return.
+        """
+        params = {"alias": text}
+        if offset > 0:
+            params["offset"] = str(int(offset))
+        if limit:
+            params["limit"] = str(int(limit))
+        data = await self._async_get("/plant/search", params)
         results = data.get("results") if isinstance(data, dict) else None
-        return results if isinstance(results, list) else []
+        results = results if isinstance(results, list) else []
+        count = data.get("count") if isinstance(data, dict) else None
+        seen = offset + len(results)
+        if not isinstance(count, int) or isinstance(count, bool) or count < seen:
+            count = seen
+        return results, count
 
     async def async_detail(self, pid: str) -> dict[str, Any] | None:
         """Return the species record including the care texts, or None if unknown."""

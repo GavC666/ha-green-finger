@@ -30,7 +30,9 @@ SPECIES_KEEP = (
     "min_env_humid", "max_env_humid", "min_light_lux", "max_light_lux",
     "min_light_mmol", "max_light_mmol", "min_soil_ec", "max_soil_ec", "min_dli", "max_dli",
 )
-SEARCH_RESULT_LIMIT = 12
+SEARCH_PAGE = 12  # matches per page; the card's "Show more" and the config flow's "More results" add the next page
+SEARCH_FETCH = 100  # matches asked from OpenPlantbook per request (its maximum is 200; one request either way)
+SEARCH_MAX = 300  # never list more; a longer list means more of the name should be typed
 SEARCH_GENERA = 3
 SEARCH_CACHE_SECONDS = 600
 SEARCH_CACHE_MAX = 40
@@ -294,7 +296,10 @@ class GreenFingerManager:
         return data
 
     def _result_row(self, hit: dict[str, Any], via: str | None = None) -> dict[str, Any]:
-        """One search result: ranges only when the species is already cached (no extra request); the picture is OpenPlantbook's usual address otherwise."""
+        """One search result: ranges only when the species is already cached (no extra request).
+
+        Without a cached record the picture is OpenPlantbook's usual address for the species.
+        """
         pid = hit.get("pid")
         cached = self.species.get(str(pid or "").lower()) or {}
         return {
@@ -311,49 +316,83 @@ class GreenFingerManager:
             "via": via,
         }
 
-    async def async_search(self, query: str) -> dict[str, Any]:
-        """Search OpenPlantbook: one request for the names; details are fetched only for the chosen species.
+    async def async_search(self, query: str, offset: int = 0) -> dict[str, Any]:
+        """Search OpenPlantbook: names only; details are fetched only for the chosen species.
+
+        Returns one page of SEARCH_PAGE matches starting at ``offset``, plus ``total`` (how many can be listed)
+        and ``more``. One request fetches SEARCH_FETCH names, so "show more" is normally served from the cache;
+        OpenPlantbook is asked for the next batch only when those run out.
 
         When nothing matches (OpenPlantbook mostly uses Latin names) the common name is looked up at GBIF and
         the best matching genera are searched instead.
         """
         query = (query or "").strip()
+        offset = max(0, int(offset or 0))
         if len(query) < 3:
-            return {"results": [], "note": None}
+            return {"results": [], "note": None, "offset": offset, "total": 0, "more": False, "capped": False}
         if self.client is None:
             raise _invalid("no_credentials")
         key = query.lower()
         cached = self._search_cache.get(key)
         if cached and time.monotonic() - cached[0] < SEARCH_CACHE_SECONDS:
-            return cached[1]
+            found = cached[1]
+        else:
+            found = await self._async_search_first(query)
+            if key not in self._search_cache and len(self._search_cache) >= SEARCH_CACHE_MAX:
+                self._search_cache.pop(next(iter(self._search_cache)))
+            self._search_cache[key] = (time.monotonic(), found)
 
-        hits = await self.client.async_search(query)
-        rows = [self._result_row(h) for h in hits if h.get("pid")]
-        note = None
-        if not rows:
-            genera = await async_common_name_genera(async_get_clientsession(self.hass), query, SEARCH_GENERA)
-            used: list[str] = []
-            seen: set[str] = set()
-            for genus in genera:
-                for h in await self.client.async_search(genus):
-                    pid = h.get("pid")
-                    if pid and pid not in seen:
-                        seen.add(pid)
-                        rows.append(self._result_row(h, via=genus))
-                        if genus not in used:
-                            used.append(genus)
-            if rows:
-                note = (
-                    f'"{query}" is a common name, so these are species of {", ".join(used)}, '
-                    "found through GBIF (OpenPlantbook itself mostly uses Latin names)."
-                )
-            elif genera:
-                note = f"The common name matches the genus {', '.join(genera)}, which OpenPlantbook does not list."
-        result = {"results": rows[:SEARCH_RESULT_LIMIT], "note": note}
-        if len(self._search_cache) >= SEARCH_CACHE_MAX:
-            self._search_cache.pop(next(iter(self._search_cache)))
-        self._search_cache[key] = (time.monotonic(), result)
-        return result
+        end = min(offset + SEARCH_PAGE, SEARCH_MAX)
+        while len(found["rows"]) < end and found["fetched"] < found["count"]:
+            hits, count = await self.client.async_search(query, found["fetched"], SEARCH_FETCH)
+            if not hits:  # the list got shorter since the first request
+                found["count"] = found["fetched"]
+                break
+            found["fetched"] += len(hits)
+            found["count"] = max(count, found["fetched"])
+            self._add_hits(found, hits)
+
+        listable = len(found["rows"]) + max(0, found["count"] - found["fetched"])
+        total = min(listable, SEARCH_MAX)
+        page = found["rows"][offset:offset + SEARCH_PAGE]
+        return {
+            "results": page, "note": found["note"], "offset": offset, "total": total,
+            "more": bool(page) and offset + len(page) < total, "capped": listable > SEARCH_MAX,
+        }
+
+    async def _async_search_first(self, query: str) -> dict[str, Any]:
+        """The first request of a search (plus the GBIF common-name fallback); kept in the search cache."""
+        hits, count = await self.client.async_search(query, 0, SEARCH_FETCH)
+        found: dict[str, Any] = {"rows": [], "pids": set(), "fetched": len(hits), "count": count, "note": None}
+        self._add_hits(found, hits)
+        if found["rows"]:
+            return found
+        found["fetched"] = found["count"] = 0  # genus matches are fetched in one go, nothing to page from
+        genera = await async_common_name_genera(async_get_clientsession(self.hass), query, SEARCH_GENERA)
+        used: list[str] = []
+        for genus in genera:
+            genus_hits, _ = await self.client.async_search(genus, 0, SEARCH_FETCH)
+            if self._add_hits(found, genus_hits, via=genus) and genus not in used:
+                used.append(genus)
+        if found["rows"]:
+            found["note"] = (
+                f'"{query}" is a common name, so these are species of {", ".join(used)}, '
+                "found through GBIF (OpenPlantbook itself mostly uses Latin names)."
+            )
+        elif genera:
+            found["note"] = f"The common name matches the genus {', '.join(genera)}, which OpenPlantbook does not list."
+        return found
+
+    def _add_hits(self, found: dict[str, Any], hits: list[dict[str, Any]], via: str | None = None) -> int:
+        """Add search hits as result rows (each species once, never past SEARCH_MAX); returns how many were added."""
+        added = 0
+        for hit in hits:
+            pid = hit.get("pid")
+            if pid and pid not in found["pids"] and len(found["rows"]) < SEARCH_MAX:
+                found["pids"].add(pid)
+                found["rows"].append(self._result_row(hit, via=via))
+                added += 1
+        return added
 
     def suggest(self, species: dict[str, Any] | None) -> dict[str, Any]:
         """Defaults for a new plant of this species."""

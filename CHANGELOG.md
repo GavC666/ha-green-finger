@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.2
+- Add plant: the species search no longer stops at 12 matches. A **Show more** button under the results adds the
+  next 12 (it says how many are left), so long lists such as the hundreds of *Phalaenopsis* varieties can be
+  browsed to the end. Up to 300 matches can be listed; past that, type more of the name.
+- One OpenPlantbook request now fetches up to 100 names, so **Show more** is usually answered without asking
+  OpenPlantbook again; the next batch is fetched only when those run out.
+- The add-plant dialog under *Settings > Devices & services* has a matching **More results** choice.
+- Service `green_finger.search_species` has a new optional `offset` field and also returns `offset`, `total`,
+  `more` and `capped`.
+
 ## 0.3.1
 - Add plant: the species search results now show pictures. OpenPlantbook's search returns names only, so each result
   uses OpenPlantbook's usual picture address for that species (no extra OpenPlantbook requests). A species without a

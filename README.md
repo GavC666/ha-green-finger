@@ -226,7 +226,7 @@ The sensor can be switched off like any other entity if you do not want it.
   `http://homeassistant.local:8123`, the browser does not allow it and the phone's own photo chooser
   opens instead. *Choose file* works everywhere.
 - **OpenPlantbook limits.** The free account allows a limited number of requests. The integration is
-  careful: a search is one request, a species is downloaded once and then kept, and after a "too many
+  careful: a search is one request (it fetches up to 100 names, so *Show more* rarely needs another), a species is downloaded once and then kept, and after a "too many
   requests" answer it waits as long as it was asked to. Everything already saved keeps working.
   The limit belongs to your client ID, so anything else that uses the same key shares it.
 - **Where things are kept.** Your plants are part of Home Assistant's own settings and are in every
@@ -255,6 +255,7 @@ The sensor can be switched off like any other entity if you do not want it.
 | Searching says the key was rejected | Copy the client ID and secret again from <https://open.plantbook.io/apikey/show/> and use **Reconfigure** on the integration. |
 | Searching says it is limiting requests | Wait the time the message gives. Plants you already added keep working. |
 | A search finds nothing | Try the Latin name, or a shorter name. OpenPlantbook may not list the plant; you can still add it by hand. |
+| The variety I want is not in the list | Press **Show more** under the results, or type more of the name (for example `phalaenopsis 'a`). OpenPlantbook does not list every variety; picking the plain species (for example *Phalaenopsis*) gives the same care plan. |
 | A sensor is greyed out in the list | It belongs to another plant. A sensor can belong to one plant only. |
 | No temperature or battery shown | The soil sensor's device needs enabled temperature and battery sensors. |
 | *Needs water* but the timer looks fine | The soil sensor reads dry or low. Check the *Ideal ranges* of the plant. |
@@ -339,7 +340,7 @@ Try them in *Developer tools > Actions*; every field is described there.
 | `green_finger.update_plant` | plant sensor | Change any detail; only the fields you send change |
 | `green_finger.remove_plant` | plant sensor | Delete the plant |
 | `green_finger.add_plant` | - | Create a plant (the plan defaults from `species`) |
-| `green_finger.search_species` | - | Search OpenPlantbook (returns the matches) |
+| `green_finger.search_species` | - | Search OpenPlantbook (returns 12 matches from optional `offset`, plus `total` and `more`) |
 | `green_finger.get_species` | - | The saved species record and the suggested plan (`refresh: true` asks OpenPlantbook again) |
 | `green_finger.refresh_species` | - | Download the species data again |
 

@@ -32,6 +32,7 @@ from .openplantbook import (
 
 _LOGGER = logging.getLogger(__name__)
 NONE_OF_THESE = "__none__"
+MORE_RESULTS = "__more__"
 _SECTIONS = ("more", "ranges", "nutrition")
 
 _TEXT = selector.TextSelector()
@@ -122,6 +123,8 @@ class PlantSubentryFlow(ConfigSubentryFlow):
     def __init__(self) -> None:
         self._values: dict[str, Any] = {}
         self._results: list[dict[str, Any]] = []
+        self._query = ""
+        self._total = 0
         self._species: dict[str, Any] | None = None
         self._suggestion: dict[str, Any] = {}
         self._reconfigure = False
@@ -142,24 +145,41 @@ class PlantSubentryFlow(ConfigSubentryFlow):
             if not query:
                 self._values = mgr.default_plant()
                 return await self.async_step_plant()
-            try:
-                self._results = (await mgr.async_search(query))["results"]
-            except OpenPlantbookAuthError:
-                errors["base"] = "invalid_auth"
-            except OpenPlantbookRateLimit:
-                errors["base"] = "rate_limited"
-            except (OpenPlantbookError, ServiceValidationError):
-                errors["base"] = "cannot_connect"
+            self._query, self._results, self._total = query, [], 0
+            error = await self._async_search_page()
+            if error:
+                errors["base"] = error
+            elif self._results:
+                return await self.async_step_pick()
             else:
-                if self._results:
-                    return await self.async_step_pick()
                 errors["base"] = "no_results"
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema({vol.Optional("query"): _TEXT}), errors=errors,
         )
 
+    async def _async_search_page(self) -> str | None:
+        """Add the next page of matches for self._query; returns an error key, or None."""
+        try:
+            found = await self.manager.async_search(self._query, len(self._results))
+        except OpenPlantbookAuthError:
+            return "invalid_auth"
+        except OpenPlantbookRateLimit:
+            return "rate_limited"
+        except (OpenPlantbookError, ServiceValidationError):
+            return "cannot_connect"
+        have = {r["pid"] for r in self._results}
+        self._results += [r for r in found["results"] if r["pid"] not in have]
+        self._total = found["total"] if found["more"] else len(self._results)
+        return None
+
     async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         mgr = self.manager
+        errors: dict[str, str] = {}
+        if user_input is not None and user_input["species"] == MORE_RESULTS:
+            error = await self._async_search_page()
+            if error:
+                errors["base"] = error
+            user_input = None
         if user_input is not None:
             pid = user_input["species"]
             self._values = mgr.default_plant()
@@ -183,10 +203,13 @@ class PlantSubentryFlow(ConfigSubentryFlow):
             if r.get("common_names"):
                 label += f" ({', '.join(r['common_names'][:2])})"
             options.append(selector.SelectOptionDict(value=r["pid"], label=label))
+        left = self._total - len(self._results)
+        if left > 0:
+            options.append(selector.SelectOptionDict(value=MORE_RESULTS, label=f"More results ({left} more)"))
         options.append(selector.SelectOptionDict(value=NONE_OF_THESE, label="None of these - enter the details myself"))
         schema = vol.Schema({vol.Required("species"): selector.SelectSelector(
             selector.SelectSelectorConfig(options=options, mode=selector.SelectSelectorMode.LIST))})
-        return self.async_show_form(step_id="pick", data_schema=schema)
+        return self.async_show_form(step_id="pick", data_schema=schema, errors=errors)
 
     # ------------------------------------------------------------ reconfigure
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:

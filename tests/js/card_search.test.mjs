@@ -125,3 +125,92 @@ test('search results show the picture over a plant icon; no picture or a failed 
   assert.ok(rows[1].querySelector('.rimg ha-icon'));
   assert.equal(root.querySelectorAll('.res > img').length, 0, 'no bare empty <img> boxes');
 });
+
+
+const row = (i) => ({ pid: 'phalaenopsis ' + i, display: 'Phalaenopsis ' + i, image_url: null, common_names: [] });
+const rows = (from, n) => Array.from({ length: n }, (_, k) => row(from + k));
+
+function pager(el, total, calls) {
+  // answers search_species like the integration: 12 per page from `offset`
+  el._hass.callWS = async (msg) => {
+    calls.push(msg);
+    const off = (msg.service_data && msg.service_data.offset) || 0;
+    const page = rows(off, Math.max(0, Math.min(12, total - off)));
+    return { response: { results: page, note: null, offset: off, total, more: off + page.length < total, capped: false } };
+  };
+}
+
+async function searchFor(el, root, text) {
+  root.getElementById('q').value = text;
+  await el._search();
+}
+
+test('Show more appears when there are more matches and adds the next page', async () => {
+  const { el, click, root } = setup();
+  const calls = [];
+  el._openForm('add');
+  pager(el, 30, calls);
+  await searchFor(el, root, 'phalaenopsis');
+  assert.equal(root.querySelectorAll('.res').length, 12);
+  const btn = root.querySelector('[data-a=more]');
+  assert.ok(btn, 'no Show more button');
+  assert.match(btn.textContent, /Show more \(18 more\)/);
+  click(btn);
+  await tick(); await tick();
+  assert.equal(root.querySelectorAll('.res').length, 24);
+  assert.equal(calls[1].service_data.offset, 12);
+  assert.equal(calls[1].service_data.query, 'phalaenopsis');
+  click(root.querySelector('[data-a=more]'));
+  await tick(); await tick();
+  assert.equal(root.querySelectorAll('.res').length, 30);
+  assert.equal(root.querySelector('[data-a=more]'), null, 'button should go when everything is listed');
+  const pids = [...root.querySelectorAll('.res')].map((n) => n.dataset.pid);
+  assert.equal(new Set(pids).size, 30, 'no duplicates');
+});
+
+test('no Show more button when all matches fit on one page', async () => {
+  const { el, root } = setup();
+  el._openForm('add');
+  pager(el, 5, []);
+  await searchFor(el, root, 'monstera');
+  assert.equal(root.querySelectorAll('.res').length, 5);
+  assert.equal(root.querySelector('[data-a=more]'), null);
+});
+
+test('a spinner shows while more results load, and a capped list says to type more', () => {
+  const { el, root } = setup();
+  el._openForm('add');
+  Object.assign(el._d, { results: rows(0, 12), listOpen: true, more: true, total: 40, loadingMore: true });
+  el._renderForm();
+  assert.equal(root.querySelector('[data-a=more]'), null);
+  assert.match(root.textContent, /Loading more results/);
+  Object.assign(el._d, { results: rows(0, 300), more: false, total: 300, capped: true, loadingMore: false });
+  el._renderForm();
+  assert.match(root.textContent, /Only the first 300 matches are listed/);
+});
+
+test('the answer to an old Show more is ignored after a new search', async () => {
+  const { el, root } = setup();
+  el._openForm('add');
+  pager(el, 30, []);
+  await searchFor(el, root, 'phalaenopsis');
+  let release;
+  el._hass.callWS = () => new Promise((r) => { release = r; });
+  const pending = el._more();
+  pager(el, 3, []);
+  await searchFor(el, root, 'ficus');
+  release({ response: { results: rows(100, 12), total: 30, more: true } });
+  await pending;
+  assert.equal(root.querySelectorAll('.res').length, 3);
+  assert.equal(el._d.loadingMore, false);
+});
+
+test('search also works in the edit form (which has no search counter yet)', async () => {
+  const { el, root } = setup();
+  el._openForm('add');
+  delete el._d.seq;
+  pager(el, 20, []);
+  await searchFor(el, root, 'phalaenopsis');
+  assert.equal(root.querySelectorAll('.res').length, 12);
+  assert.ok(root.querySelector('[data-a=more]'));
+});

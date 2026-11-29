@@ -192,11 +192,15 @@
   "services": {
     "search_species": {
       "name": "Search species",
-      "description": "Search OpenPlantbook and return matching species with picture and ranges.",
+      "description": "Search OpenPlantbook and return a page of matching species (12 at a time) with picture and ranges.",
       "fields": {
         "query": {
           "name": "Search",
           "description": "Latin name or part of it, at least three letters."
+        },
+        "offset": {
+          "name": "Start at",
+          "description": "Number of matches to skip: 0 for the first page, 12 for the next one, and so on."
         }
       }
     },

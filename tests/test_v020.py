@@ -105,8 +105,8 @@ class _CountingClient:
     async def async_validate(self) -> None:
         return None
 
-    async def async_search(self, text: str) -> list[dict]:
-        return []
+    async def async_search(self, text: str, offset: int = 0, limit: int | None = None) -> tuple[list[dict], int]:
+        return [], 0
 
     async def async_detail(self, pid: str) -> dict | None:
         self.detail_calls += 1

@@ -9,7 +9,7 @@
 (() => {
   'use strict';
 
-  const VER = '0.3.1';
+  const VER = '0.3.2';
   const DOMAIN = 'green_finger';
   const GRN = '#34d058', AMB = '#ffb000', RED = '#ff3b30', BLU = '#4aa8ff', MUT = 'var(--gf-mut)';
   const SEV_COL = [GRN, AMB, RED];
@@ -217,6 +217,7 @@
     @media(max-width:379px){.g2{grid-template-columns:1fr}.per{grid-template-columns:1fr auto}.per .fld:nth-child(-n+2){grid-column:1/-1}}
     .res{display:flex;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--gf-field);margin:0 0 6px;cursor:pointer;border:1px solid transparent}
     .res.on{border-color:var(--gf-pri)}
+    .btn.more{display:block;width:100%;margin:0 0 6px}
     .res .rimg{position:relative;width:52px;height:52px;border-radius:10px;overflow:hidden;background:rgba(127,127,127,.15);flex:none;display:flex;align-items:center;justify-content:center}
     .res .rimg ha-icon{--mdc-icon-size:26px;color:var(--gf-mut)}
     .res .rimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
@@ -591,6 +592,7 @@
       if (act === 'addper') { const k = t.dataset.k; if (d[k].length < MAXP) { d[k].push([3, 1, 11, 30, 14]); this._renderForm(); } return; }
       if (act === 'delper') { d[t.dataset.k].splice(+t.dataset.i, 1); this._renderForm(); return; }
       if (act === 'pick') { this._pick(t.dataset.pid); return; }
+      if (act === 'more') { this._more(); return; }
       if (act === 'togglelist') { d.listOpen = !d.listOpen; this._renderForm(); return; }
       if (act === 'cam') { this._camera(); return; }
       if (act === 'snap') { this._snap(); return; }
@@ -873,7 +875,7 @@
           picture: '', speciesPicture: '', last_watered: iso, last_fertilised: iso,
           water: [[1, 1, 12, 31, 14]], feed: [[3, 1, 11, 30, 30]], moisture_entity: '', auto_watered: false, mr: [20, 60], tr: [15, 30],
           npk: ['', '', ''], fertiliser_name: '', soil_mix: '', soil_notes: '', notes: '', open: {}, nameTouched: false,
-          results: null, searching: false, picked: '',
+          results: null, searching: false, picked: '', more: false, total: 0, capped: false, loadingMore: false, seq: 0,
         };
       }
       this._renderForm(false);
@@ -903,7 +905,12 @@
             '<div class="grow"><b>' + esc(picked.display) + '</b><div class="note" style="margin:0">Tap to choose another species</div></div>' +
             '<ha-icon icon="mdi:chevron-down"></ha-icon></div>';
         } else {
-          list = (picked ? '<div class="picked" data-a="togglelist"><div class="grow"><b>' + esc(picked.display) + '</b></div><ha-icon icon="mdi:chevron-up"></ha-icon></div>' : '') + rows;
+          const left = Math.max(0, (d.total || 0) - d.results.length);
+          // the next page comes from the integration's cache, or one more OpenPlantbook request
+          const more = d.loadingMore ? spin('Loading more results...')
+            : d.more && left ? '<button class="btn more" data-a="more">Show more (' + left + ' more)</button>'
+            : d.capped ? '<div class="note">Only the first ' + d.results.length + ' matches are listed. Type more of the name to narrow the list.</div>' : '';
+          list = (picked ? '<div class="picked" data-a="togglelist"><div class="grow"><b>' + esc(picked.display) + '</b></div><ha-icon icon="mdi:chevron-up"></ha-icon></div>' : '') + rows + more;
         }
       } else if (d.results) {
         list = '<div class="spin">No match found for "' + esc(d.q || '') + '".' + (d.note ? '<br>' + esc(d.note) : '') + '</div>';
@@ -1047,14 +1054,48 @@
       const d = this._d; if (!d) return;
       const q = (this.shadowRoot.getElementById('q') || {}).value || '';
       d.q = q; if (q.trim().length < 3) return;
+      const seq = d.seq = (d.seq || 0) + 1; // a newer search makes the answers of older ones (and their "show more") obsolete
       d.searching = true; d.results = null; d.note = ''; d.searchError = ''; d.picked = ''; d.listOpen = true;
+      d.more = false; d.total = 0; d.capped = false; d.loadingMore = false;
       this._renderForm();
       try {
         const r = await this._hass.callWS({ type: 'call_service', domain: DOMAIN, service: 'search_species', service_data: { query: q.trim() }, return_response: true });
-        d.results = (r.response && r.response.results) || [];
-        d.note = (r.response && r.response.note) || '';
-      } catch (e) { d.results = null; d.searchError = msg(e); }
+        if (d.seq !== seq) return;
+        const res = r.response || {};
+        d.results = res.results || [];
+        d.note = res.note || '';
+        this._setMore(d, res);
+      } catch (e) {
+        if (d.seq !== seq) return;
+        d.results = null; d.searchError = msg(e);
+      }
       d.searching = false;
+      if (this._d === d) this._renderForm();
+    }
+    _setMore(d, res) {
+      d.more = !!res.more;
+      d.total = Number(res.total) || d.results.length;
+      d.capped = !!res.capped;
+    }
+    async _more() {
+      const d = this._d; if (!d || !d.results || d.loadingMore || d.searching) return;
+      const seq = d.seq, q = (d.q || '').trim();
+      d.loadingMore = true; d.searchError = '';
+      this._renderForm();
+      try {
+        const r = await this._hass.callWS({ type: 'call_service', domain: DOMAIN, service: 'search_species', service_data: { query: q, offset: d.results.length }, return_response: true });
+        if (d.seq !== seq) return;
+        const res = r.response || {};
+        const have = new Set(d.results.map((x) => x.pid));
+        const add = (res.results || []).filter((x) => !have.has(x.pid));
+        d.results = d.results.concat(add);
+        this._setMore(d, res);
+        if (!add.length) d.more = false; // nothing new came back: stop offering more
+      } catch (e) {
+        if (d.seq !== seq) return;
+        d.searchError = msg(e);
+      }
+      d.loadingMore = false;
       if (this._d === d) this._renderForm();
     }
     async _pick(pid) {

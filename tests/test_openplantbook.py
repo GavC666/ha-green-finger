@@ -34,6 +34,7 @@ class _Session:
         self.gets = list(gets)
         self.get_calls = 0
         self.post_calls = 0
+        self.params: list[dict | None] = []
 
     def post(self, url: str, **kwargs: Any) -> _Response:
         self.post_calls += 1
@@ -41,13 +42,34 @@ class _Session:
 
     def get(self, url: str, **kwargs: Any) -> _Response:
         self.get_calls += 1
+        self.params.append(kwargs.get("params"))
         return self.gets.pop(0)
 
 
 async def test_search_works() -> None:
     session = _Session([_Response(200, {"results": [{"pid": "ficus benjamina"}]})])
     client = OpenPlantbookClient(session, "id", "secret")  # type: ignore[arg-type]
-    assert await client.async_search("ficus") == [{"pid": "ficus benjamina"}]
+    assert await client.async_search("ficus") == ([{"pid": "ficus benjamina"}], 1)
+    assert session.params == [{"alias": "ficus"}]
+
+
+async def test_search_pages_with_offset_and_limit_and_reports_the_count() -> None:
+    page = [{"pid": f"phalaenopsis {i}"} for i in range(100, 120)]
+    session = _Session([_Response(200, {"count": 412, "next": "x", "previous": "y", "results": page})])
+    client = OpenPlantbookClient(session, "id", "secret")  # type: ignore[arg-type]
+    assert await client.async_search("phalaenopsis", 100, 20) == (page, 412)
+    assert session.params == [{"alias": "phalaenopsis", "offset": "100", "limit": "20"}]
+
+
+async def test_search_count_is_never_below_what_came_back() -> None:
+    page = [{"pid": "a"}, {"pid": "b"}]
+    session = _Session([
+        _Response(200, {"count": "lots", "results": page}),
+        _Response(200, {"count": 1, "results": page}),
+    ])
+    client = OpenPlantbookClient(session, "id", "secret")  # type: ignore[arg-type]
+    assert await client.async_search("abc", 10) == (page, 12)
+    assert await client.async_search("abc") == (page, 2)
 
 
 async def test_after_a_429_nothing_more_is_sent_until_the_wait_is_over() -> None:
