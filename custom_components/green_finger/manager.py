@@ -294,14 +294,14 @@ class GreenFingerManager:
         return data
 
     def _result_row(self, hit: dict[str, Any], via: str | None = None) -> dict[str, Any]:
-        """One search result; picture and ranges only when the species is already cached (no extra request)."""
+        """One search result: ranges only when the species is already cached (no extra request); the picture is OpenPlantbook's usual address otherwise."""
         pid = hit.get("pid")
         cached = self.species.get(str(pid or "").lower()) or {}
         return {
             "pid": pid,
             "display": hit.get("display_pid") or cached.get("display_pid") or pid,
             "alias": hit.get("alias") or cached.get("alias"),
-            "image_url": cached.get("image_url"),
+            "image_url": cached.get("image_url") or logic.opb_picture_guess(pid),
             "common_names": logic.english_names(cached, self.language) if cached else [],
             "min_soil_moist": cached.get("min_soil_moist"),
             "max_soil_moist": cached.get("max_soil_moist"),

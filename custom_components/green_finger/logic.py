@@ -10,6 +10,7 @@ import math
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 MONTHS = [
     "january", "february", "march", "april", "may", "june", "july",
@@ -304,6 +305,19 @@ def to_float(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return f if f == f else None
+
+
+OPB_IMAGE_BASE = "https://opb-img.plantbook.io/"
+
+
+def opb_picture_guess(pid: Any) -> str | None:
+    """OpenPlantbook's usual picture address for a species id.
+
+    The search API returns names only, so search results use this address until the species is fetched.
+    Most species have their picture there; when one does not, the card shows a plant icon instead.
+    """
+    text = str(pid or "").strip()
+    return f"{OPB_IMAGE_BASE}{quote(text, safe='')}.jpg" if text else None
 
 
 def english_names(species: dict[str, Any] | None, language: str = "en") -> list[str]:

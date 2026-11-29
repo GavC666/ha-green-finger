@@ -105,3 +105,23 @@ test('Take photo opens the in-page camera when the browser allows it', async () 
   assert.equal(root.getElementById('cam'), null);
   assert.equal(stopped, true);
 });
+
+test('search results show the picture over a plant icon; no picture or a failed one leaves the icon', () => {
+  const { el, root } = setup();
+  el._openForm('add');
+  el._d.results = [
+    { pid: 'monstera deliciosa', display: 'Monstera deliciosa', image_url: 'https://opb-img.plantbook.io/monstera%20deliciosa.jpg', common_names: [] },
+    { pid: 'x y', display: 'X y', image_url: null, common_names: [] },
+  ];
+  el._d.listOpen = true;
+  el._renderForm();
+  const rows = root.querySelectorAll('.res');
+  assert.equal(rows.length, 2);
+  const img = rows[0].querySelector('.rimg img');
+  assert.equal(img.getAttribute('src'), 'https://opb-img.plantbook.io/monstera%20deliciosa.jpg');
+  assert.equal(img.getAttribute('onerror'), 'this.remove()');
+  assert.ok(rows[0].querySelector('.rimg ha-icon'));
+  assert.equal(rows[1].querySelector('.rimg img'), null);
+  assert.ok(rows[1].querySelector('.rimg ha-icon'));
+  assert.equal(root.querySelectorAll('.res > img').length, 0, 'no bare empty <img> boxes');
+});

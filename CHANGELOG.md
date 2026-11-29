@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+- Add plant: the species search results now show pictures. OpenPlantbook's search returns names only, so each result
+  uses OpenPlantbook's usual picture address for that species (no extra OpenPlantbook requests). A species without a
+  picture shows a plant icon instead of an empty box.
+
 ## 0.3.0
 - Large card: the watering and feeding schedule ("Water every 7 days", "Feed every 30 days", with the period and any
   postponement) now sits under the plant name.

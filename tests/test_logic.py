@@ -207,3 +207,12 @@ def test_postponing_moves_the_due_date():
     assert out["water_days_left"] == 3  # 7 + 3 - 7
     assert out["next_water"] == "2026-10-15"
     assert out["water_postponed_days"] == 3
+
+
+def test_opb_picture_guess() -> None:
+    assert logic.opb_picture_guess("monstera deliciosa") == "https://opb-img.plantbook.io/monstera%20deliciosa.jpg"
+    assert logic.opb_picture_guess("anthurium andraeanum 'bambino red'") == (
+        "https://opb-img.plantbook.io/anthurium%20andraeanum%20%27bambino%20red%27.jpg"
+    )
+    assert logic.opb_picture_guess("") is None
+    assert logic.opb_picture_guess(None) is None

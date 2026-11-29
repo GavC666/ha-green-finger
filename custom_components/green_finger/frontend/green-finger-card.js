@@ -9,7 +9,7 @@
 (() => {
   'use strict';
 
-  const VER = '0.3.0';
+  const VER = '0.3.1';
   const DOMAIN = 'green_finger';
   const GRN = '#34d058', AMB = '#ffb000', RED = '#ff3b30', BLU = '#4aa8ff', MUT = 'var(--gf-mut)';
   const SEV_COL = [GRN, AMB, RED];
@@ -217,7 +217,9 @@
     @media(max-width:379px){.g2{grid-template-columns:1fr}.per{grid-template-columns:1fr auto}.per .fld:nth-child(-n+2){grid-column:1/-1}}
     .res{display:flex;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--gf-field);margin:0 0 6px;cursor:pointer;border:1px solid transparent}
     .res.on{border-color:var(--gf-pri)}
-    .res img{width:52px;height:52px;border-radius:10px;object-fit:cover;background:rgba(127,127,127,.15);flex:none}
+    .res .rimg{position:relative;width:52px;height:52px;border-radius:10px;overflow:hidden;background:rgba(127,127,127,.15);flex:none;display:flex;align-items:center;justify-content:center}
+    .res .rimg ha-icon{--mdc-icon-size:26px;color:var(--gf-mut)}
+    .res .rimg img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
     .res small{display:block;color:var(--gf-mut)}
     .picked{display:flex;gap:10px;align-items:center;padding:8px;border-radius:12px;background:var(--gf-field);border:1px solid var(--gf-pri);margin:0 0 6px;cursor:pointer}
     .picked img{width:44px;height:44px;border-radius:8px;object-fit:cover}
@@ -888,7 +890,8 @@
       const picked = (d.results || []).find((r) => r.pid === d.picked);
       const rows = (d.results || []).map((r) =>
         '<div class="res' + (r.pid === d.picked ? ' on' : '') + '" data-a="pick" data-pid="' + esc(r.pid) + '">' +
-        (r.image_url ? '<img src="' + esc(r.image_url) + '">' : '<img>') +
+        // the picture sits over a plant icon; a missing picture removes itself and the icon shows
+        '<span class="rimg"><ha-icon icon="mdi:sprout"></ha-icon>' + (r.image_url ? '<img src="' + esc(r.image_url) + '" alt="" loading="lazy" onerror="this.remove()">' : '') + '</span>' +
         '<div><b>' + esc(r.display) + (r.pid === d.picked ? ' \u2713' : '') + '</b>' +
         '<small>' + esc((r.common_names || []).slice(0, 3).join(', ') || (r.alias && r.alias !== r.pid ? r.alias : '')) + '</small>' +
         (r.min_soil_moist != null ? '<small>Soil ' + r.min_soil_moist + DASH + r.max_soil_moist + '% ' + DOT + ' ' + (r.min_temp ?? '?') + DASH + (r.max_temp ?? '?') + ' ' + DEG + '</small>' : '') +
